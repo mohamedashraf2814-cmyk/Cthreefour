@@ -1,0 +1,105 @@
+const app = document.getElementById('app');
+const KEY = 'ccna2-quiz-v1';
+const LETTERS = 'ABCDEF';
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const store = {
+  get() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } },
+  set(v) { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch {} }
+};
+const byId = Object.fromEntries(QUESTIONS.map(q => [q.id, q]));
+
+// opts: اختيارات البداية. run: الاختبار الشغال (ids, i, picks, shown)
+let opts = { sheet: 'all', type: 'all', mode: 'learn', order: 'shuffle', ...(store.get().opts || {}) };
+let run = store.get().run || null;
+if (run && !run.ids.every(id => byId[id])) run = null;
+let picked = [], showAr = false;
+
+const save = () => store.set({ opts, run });
+const pool = () => QUESTIONS.filter(q => (opts.sheet === 'all' || q.s == opts.sheet) && (opts.type === 'all' || q.t === opts.type));
+const right = (q, p) => !!p && p.length === q.a.length && q.a.every(x => p.includes(x));
+const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const label = q => `شيت ${q.s} · ${q.t === 'mcq' ? 'اختياري' : 'صح وغلط'} · سؤال ${q.n}`;
+
+function begin(ids) {
+  run = { ids: opts.order === 'shuffle' ? shuffle([...ids]) : [...ids], i: 0, picks: {}, mode: opts.mode, done: false };
+  picked = []; showAr = false; save(); render();
+}
+
+function home() {
+  const group = (key, items) => `<div class="row">${items.map(([v, t]) => `<button data-opt="${key}" data-v="${v}" aria-pressed="${opts[key] == v}">${t}</button>`).join('')}</div>`;
+  const n = pool().length;
+  const resume = run && !run.done;
+  app.innerHTML = `<h1>اختبار CCNA 2</h1><p>${QUESTIONS.length} سؤال من شيت 3 (NAT والوايرلس) وشيت 4 (WLAN والأمان)، بالترجمة والشرح.</p>
+  ${resume ? `<div class="card"><p><b>عندك اختبار ما خلصش:</b> وصلت لسؤال ${run.i + 1} من ${run.ids.length}.</p><button class="main" id="resume">كمّل</button></div>` : ''}
+  <h2>الشيت</h2>${group('sheet', [['all', 'الاتنين'], ['3', 'شيت 3'], ['4', 'شيت 4']])}
+  <h2>نوع الأسئلة</h2>${group('type', [['all', 'الكل'], ['mcq', 'اختياري'], ['tf', 'صح وغلط']])}
+  <h2>الطريقة</h2>${group('mode', [['learn', 'مذاكرة: الشرح بعد كل سؤال'], ['exam', 'امتحان: النتيجة في الآخر']])}
+  <h2>الترتيب</h2>${group('order', [['shuffle', 'عشوائي'], ['sheet', 'زي الشيت']])}
+  <div class="end"><button class="main" id="start">ابدأ (${n} سؤال)</button></div>`;
+  app.querySelectorAll('[data-opt]').forEach(b => b.onclick = () => { opts[b.dataset.opt] = b.dataset.v; save(); home(); });
+  document.getElementById('start').onclick = () => begin(pool().map(q => q.id));
+  if (resume) document.getElementById('resume').onclick = () => { picked = []; quiz(); };
+}
+
+const options = (q, p, reveal, ar) => q.o.map((o, i) => {
+  const on = p.includes(i);
+  const cls = reveal ? (q.a.includes(i) ? 'ok' : on ? 'no' : '') : '';
+  return `<button data-i="${i}" class="${cls}" aria-pressed="${on}" ${reveal ? 'disabled' : ''}><span>${q.t === 'tf' ? (i ? '✗' : '✓') : LETTERS[i]}</span><span>${esc(o[0])}${ar ? `<small>${esc(o[1])}</small>` : ''}</span></button>`;
+}).join('');
+const answerText = q => q.t === 'tf' ? q.o[q.a[0]][0] : q.a.map(i => LETTERS[i]).join(', ');
+const explain = q => `<p><b>الشرح:</b> ${q.w}</p><p class="hint"><b>احفظها:</b> ${q.h}</p>`;
+
+function quiz() {
+  const q = byId[run.ids[run.i]], saved = run.picks[q.id], reveal = run.mode === 'learn' && !!saved;
+  const p = saved || picked, last = run.i === run.ids.length - 1, multi = q.a.length > 1;
+  const score = run.ids.filter(id => right(byId[id], run.picks[id])).length;
+  const ar = showAr || reveal;
+  app.innerHTML = `<div class="top"><button class="link" id="quit">الرئيسية</button><span>سؤال ${run.i + 1} من ${run.ids.length}</span>${run.mode === 'learn' ? `<span class="good">صح: ${score}</span>` : '<span>امتحان</span>'}</div>
+  <div class="bar"><i style="width:${(run.i + (saved ? 1 : 0)) / run.ids.length * 100}%"></i></div>
+  <div class="card"><div class="tag">${label(q)}${multi ? ` · اختار ${q.a.length}` : ''}</div><div class="q">${esc(q.q)}</div>
+  ${ar ? `<p class="tr">${esc(q.ar)}</p>` : '<button class="link" id="ar">اعرض الترجمة</button>'}
+  <div class="op">${options(q, p, reveal, reveal)}</div>
+  <div aria-live="polite">${reveal ? `<div class="v ${right(q, saved) ? 'good' : 'bad'}">${right(q, saved) ? 'إجابة صح' : `إجابة غلط. الصح: <bdi>${answerText(q)}</bdi>`}</div>${explain(q)}` : ''}</div>
+  <div class="end"><button class="main" id="next" ${reveal || p.length === q.a.length ? '' : 'disabled'}>${run.mode === 'learn' && !reveal ? 'تأكيد' : last ? 'النتيجة' : 'السؤال اللي بعده'}</button>
+  ${run.mode === 'exam' && run.i ? '<button id="prev">السابق</button>' : ''}</div></div>`;
+  document.getElementById('quit').onclick = home;
+  const arb = document.getElementById('ar'); if (arb) arb.onclick = () => { showAr = true; quiz(); };
+  app.querySelectorAll('.op button').forEach(b => b.onclick = () => {
+    const i = +b.dataset.i;
+    let sel = [...p];
+    if (!multi) sel = [i];
+    else if (sel.includes(i)) sel = sel.filter(x => x !== i);
+    else if (sel.length < q.a.length) sel.push(i);
+    picked = sel;
+    if (run.mode === 'exam') { delete run.picks[q.id]; }
+    if (run.mode === 'learn' && !multi) { run.picks[q.id] = sel; picked = []; save(); }
+    quiz();
+    const f = app.querySelector(run.picks[q.id] ? '#next' : `.op [data-i="${i}"]`); if (f) f.focus({ preventScroll: true });
+  });
+  document.getElementById('next').onclick = () => {
+    if (!reveal) { run.picks[q.id] = p; picked = []; save(); if (run.mode === 'learn') return quiz(); }
+    move(1);
+  };
+  const prev = document.getElementById('prev');
+  if (prev) prev.onclick = () => { if (picked.length === q.a.length) run.picks[q.id] = picked; move(-1); };
+}
+
+function move(d) {
+  picked = []; showAr = false;
+  if (run.i + d >= run.ids.length) run.done = true; else run.i += d;
+  save(); render(); scrollTo(0, 0);
+}
+
+function result() {
+  const qs = run.ids.map(id => byId[id]), ok = qs.filter(q => right(q, run.picks[q.id])), wrong = qs.filter(q => !ok.includes(q));
+  const groups = [[3, 'mcq'], [3, 'tf'], [4, 'mcq'], [4, 'tf']].map(([s, t]) => { const g = qs.filter(q => q.s === s && q.t === t); return [`شيت ${s} ${t === 'mcq' ? 'اختياري' : 'صح وغلط'}`, g.filter(q => ok.includes(q)).length, g.length]; }).filter(g => g[2]);
+  app.innerHTML = `<h1>النتيجة</h1><div class="card"><div class="score">${ok.length}/${qs.length}</div><p>${Math.round(ok.length / qs.length * 100)}%${wrong.length ? `. راجع ${wrong.length} سؤال تحت.` : '. كله صح!'}</p>
+  ${groups.map(([n, a, b]) => `<div class="stat"><span>${n}</span><div class="bar"><i style="width:${a / b * 100}%"></i></div><bdi>${a}/${b}</bdi></div>`).join('')}
+  <div class="end">${wrong.length ? '<button class="main" id="redo">أعد الغلط بس</button>' : ''}<button id="home">اختبار جديد</button></div></div>
+  ${wrong.length ? '<h2>الأسئلة الغلط</h2>' : ''}${wrong.map(q => `<div class="card rev"><div class="tag">${label(q)}</div><div class="q">${esc(q.q)}</div><p>${esc(q.ar)}</p><div class="op">${options(q, run.picks[q.id] || [], true, true)}</div>${explain(q)}</div>`).join('')}`;
+  document.getElementById('home').onclick = () => { run = null; save(); home(); };
+  const r = document.getElementById('redo'); if (r) r.onclick = () => begin(wrong.map(q => q.id));
+}
+
+function render() { !run ? home() : run.done ? result() : quiz(); }
+run && run.done ? result() : home();
