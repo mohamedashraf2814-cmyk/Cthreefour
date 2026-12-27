@@ -90,24 +90,35 @@ const options = (q, p, reveal, ar) => q.o.map((o, i) => {
   return `<button data-i="${i}" class="${cls}" aria-pressed="${on}" ${reveal ? 'disabled' : ''}><span>${q.t === 'tf' ? (i ? '✗' : '✓') : LETTERS[i]}</span><span>${esc(o[0])}${ar ? `<small>${esc(o[1])}</small>` : ''}</span></button>`;
 }).join('');
 const answerText = q => q.t === 'tf' ? q.o[q.a[0]][0] : q.a.map(i => LETTERS[i]).join(', ');
+// الشرح المفصّل بيظهر لما الحل يبقى غلط بس
+const names = (q, xs) => xs.map(i => `<bdi>${esc(q.o[i][0])}</bdi>`).join('، ');
+const detail = (q, p) => {
+  const miss = q.t === 'mcq' && p ? q.a.filter(i => !p.includes(i)) : [], extra = q.t === 'mcq' && p ? p.filter(i => !q.a.includes(i)) : [];
+  return `<div class="detail"><b>الشرح بالتفصيل</b>${extra.length ? `<p>اخترت غلط: ${names(q, extra)}</p>` : ''}${miss.length ? `<p>${q.ms ? 'فاتك' : 'الصح'}: ${names(q, miss)}</p>` : ''}<p>${esc(q.d)}</p></div>`;
+};
+// ترجمة السؤال مستخبية ورا زرار
+const trans = q => `<details class="trans"${showAr ? ' open' : ''}><summary>ترجمة السؤال</summary><p class="tr">${esc(q.ar)}</p></details>`;
 const explain = q => `<p><b>الشرح:</b> ${q.w}</p>`;
 
 function essay(q) {
   const saved = run.ans[run.i], open = showAns || !!saved;
   app.innerHTML = `${head(q, saved)}
   <div class="card"><div class="tag">${label(q)}</div><div class="q">${esc(q.q)}</div>
-  ${showAr || open ? `<p class="tr">${esc(q.ar)}</p>` : '<button class="link" id="ar">اعرض الترجمة</button>'}
+  ${trans(q)}
   ${open && !draft ? '' : `<label for="draft">اكتب إجابتك الأول (اختياري)</label><textarea id="draft" dir="ltr" rows="5"></textarea>`}
-  ${open ? `<h2>الإجابة</h2>${essayAnswer(q)}${explain(q)}${saved ? folk(q, right(q, saved)) : '<div class="v">قيّم نفسك بصراحة: كنت عارفها؟</div>'}
+  ${open ? `<h2>الإجابة</h2>${essayAnswer(q)}${explain(q)}${saved ? (right(q, saved) ? '' : detail(q)) + folk(q, right(q, saved)) : '<div class="v">قيّم نفسك بصراحة: كنت عارفها؟</div>'}
   <div class="end">${saved ? '<button class="main" id="next">اللي بعده</button>' : '<button class="main" id="knew">عرفتها</button><button id="notyet">لسه محتاجة مراجعة</button>'}${run.i ? '<button id="prev">السابق</button>' : ''}</div>`
   : `<div class="end"><button class="main" id="show">اعرض الإجابة</button>${run.i ? '<button id="prev">السابق</button>' : ''}</div>`}</div>`;
   const on = (id, f) => { const el = document.getElementById(id); if (el) el.onclick = f; };
   const ta = document.getElementById('draft');
   if (ta) { ta.value = draft; ta.oninput = () => { draft = ta.value; }; }
-  on('quit', home); on('ar', () => { showAr = true; quiz(); }); on('show', () => { showAns = true; quiz(); });
+  on('quit', home); keepTrans(); on('show', () => { showAns = true; quiz(); });
   const grade = v => { record(q, [v]); save(); quiz(); const nx = document.getElementById('next'); nx.scrollIntoView({ block: 'nearest' }); nx.focus({ preventScroll: true }); };
   on('knew', () => grade(1)); on('notyet', () => grade(0)); on('next', () => move(1)); on('prev', () => move(-1));
 }
+
+// لو فتح الترجمة تفضل مفتوحة لحد السؤال اللي بعده
+function keepTrans() { const t = app.querySelector('.trans'); t.ontoggle = () => { showAr = t.open; }; }
 
 function head(q, saved) {
   const score = run.ids.filter(id => right(byId[id], run.picks[id])).length;
@@ -119,16 +130,15 @@ function quiz() {
   if (byId[run.steps[run.i]].t === 'essay') return essay(byId[run.steps[run.i]]);
   const q = byId[run.steps[run.i]], saved = run.ans[run.i], reveal = run.mode === 'learn' && !!saved;
   const p = saved || picked, last = run.i === run.steps.length - 1, multi = q.ms || q.a.length > 1;
-  const ar = showAr || reveal;
   app.innerHTML = `${head(q, saved)}
   <div class="card"><div class="tag">${label(q)}${multi ? ' · اختار كل الصح' : ''}${isRepeat() ? ' · <span class="bad">رجعتلك تاني</span>' : ''}</div><div class="q">${esc(q.q)}</div>
-  ${ar ? `<p class="tr">${esc(q.ar)}</p>` : '<button class="link" id="ar">اعرض الترجمة</button>'}
+  ${trans(q)}
   <div class="op">${options(q, p, reveal, reveal)}</div>
-  <div aria-live="polite">${reveal ? `<div class="v ${right(q, saved) ? 'good' : 'bad'}">${right(q, saved) ? 'إجابة صح' : `الصح: <bdi>${answerText(q)}</bdi>`}</div>${folk(q, right(q, saved))}<p><b>الشرح:</b> ${q.w}</p>${right(q, saved) ? '' : '<p class="note">السؤال ده هيرجعلك بعد شوية لحد ما تحله صح.</p>'}` : ''}</div>
+  <div aria-live="polite">${reveal ? `<div class="v ${right(q, saved) ? 'good' : 'bad'}">${right(q, saved) ? 'إجابة صح' : `الصح: <bdi>${answerText(q)}</bdi>`}</div>${folk(q, right(q, saved))}<p><b>الشرح:</b> ${q.w}</p>${right(q, saved) ? '' : detail(q, saved) + '<p class="note">السؤال ده هيرجعلك بعد شوية لحد ما تحله صح.</p>'}` : ''}</div>
   <div class="end"><button class="main" id="next" ${reveal || p.length ? '' : 'disabled'}>${run.mode === 'learn' && !reveal ? 'تأكيد' : last ? 'النتيجة' : 'السؤال اللي بعده'}</button>
   ${run.i ? '<button id="prev">السابق</button>' : ''}</div></div>`;
   document.getElementById('quit').onclick = home;
-  const arb = document.getElementById('ar'); if (arb) arb.onclick = () => { showAr = true; quiz(); };
+  keepTrans();
   app.querySelectorAll('.op button').forEach(b => b.onclick = () => {
     const i = +b.dataset.i;
     let sel = [...p];
@@ -162,7 +172,7 @@ function result() {
   ${groups.map(([n, a, b]) => `<div class="stat"><span>${n}</span><div class="bar"><i style="width:${a / b * 100}%"></i></div><bdi>${a}/${b}</bdi></div>`).join('')}
   <div class="end">${wrong.length ? '<button class="main" id="redo">أعد الغلط بس</button>' : ''}${run.topic ? '<button id="back">ارجع للحفظ</button>' : ''}<button id="home">اختبار جديد</button></div></div>
   ${ok.length ? `<details class="card rev"><summary>${ok.length} كلمة حب كسبتهم آلاء</summary>${ok.map(q => `<p class="love">♥ ${esc(q.f)}</p>`).join('')}</details>` : ''}
-  ${wrong.length ? '<h2>الأسئلة الغلط</h2>' : ''}${wrong.map(q => `<div class="card rev"><div class="tag">${label(q)}</div><div class="q">${esc(q.q)}</div><p>${esc(q.ar)}</p>${q.t === 'essay' ? essayAnswer(q) : `<div class="op">${options(q, run.picks[q.id] || [], true, true)}</div>`}${folk(q, false)}<p><b>الشرح:</b> ${q.w}</p></div>`).join('')}`;
+  ${wrong.length ? '<h2>الأسئلة الغلط</h2>' : ''}${wrong.map(q => `<div class="card rev"><div class="tag">${label(q)}</div><div class="q">${esc(q.q)}</div>${trans(q)}${q.t === 'essay' ? essayAnswer(q) : `<div class="op">${options(q, run.picks[q.id] || [], true, true)}</div>`}${folk(q, false)}<p><b>الشرح:</b> ${q.w}</p>${detail(q, run.picks[q.id])}</div>`).join('')}`;
   document.getElementById('home').onclick = () => { run = null; save(); home(); };
   const r = document.getElementById('redo'); if (r) r.onclick = () => begin(wrong.map(q => q.id), wrong.length, run.topic);
   const bk = document.getElementById('back'); if (bk) bk.onclick = () => { study(); scrollTo(0, 0); };
